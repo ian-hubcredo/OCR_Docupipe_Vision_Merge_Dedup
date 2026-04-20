@@ -1,0 +1,991 @@
+{
+  "name": "Docupipe + Google Vision",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://app.docupipe.ai/document",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "accept",
+              "value": "application/json"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "<DOCUPIPE_API_KEY>"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"document\": {\n    \"file\": {\n      \"contents\": \"={{ $json.base64Image }}\",\n      \"filename\": \"={{  $json.fileName }}\"\n    }\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        4864,
+        432
+      ],
+      "id": "b46445eb-835d-4e7a-b131-e22c300546a8",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "formTitle": "Image please",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Photu",
+              "fieldType": "file"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.3,
+      "position": [
+        4416,
+        528
+      ],
+      "id": "f00bfb80-1db1-4932-b190-323339a41c5c",
+      "name": "On form submission",
+      "webhookId": "<REDACTED_WEBHOOK_ID>"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\n// Use the binary property name present in your incoming item. Usually it's \"data\", but check your input.\nconst binaryPropertyName = Object.keys(item.binary)[0] || 'data';\nconst binaryData = item.binary[binaryPropertyName];\nconst buffer = await this.helpers.getBinaryDataBuffer(0, binaryPropertyName);\nconst base64String = buffer.toString('base64');\n\nreturn [{\n  json: {\n    base64Image: base64String,\n    mimeType: binaryData.mimeType || 'image/jpeg',\n    fileName: binaryData.fileName || 'image.jpg'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4640,
+        528
+      ],
+      "id": "575cf76f-0b91-411f-8f43-41a444f046ed",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "url": "=https://app.docupipe.ai/job/{{ $json.jobId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "accept",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "<DOCUPIPE_API_KEY>"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        5312,
+        432
+      ],
+      "id": "a8f28ec8-35fa-4c19-9f3b-f94caa333c28",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "amount": 10
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        5088,
+        432
+      ],
+      "id": "a0eacb3a-28eb-465d-bb17-d6d4072aa955",
+      "name": "Wait",
+      "webhookId": "<REDACTED_WEBHOOK_ID>"
+    },
+    {
+      "parameters": {
+        "url": "=https://app.docupipe.ai/document/{{$json.documentId}}/detailed",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "<DOCUPIPE_API_KEY>"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        5536,
+        432
+      ],
+      "id": "a0a16921-11a7-4de0-8697-44668bf9d43a",
+      "name": "HTTP Request3"
+    },
+    {
+      "parameters": {
+        "jsCode": "const docuPipeData = $input.first().json;\n\nlet extractedText = '';\nlet textBlocks = [];\n\n// DocuPipe returns plaintext and pages with words\nif (docuPipeData.plaintext) {\n  extractedText = docuPipeData.plaintext;\n}\n\n// Extract individual word blocks from pages\nif (docuPipeData.pages && Array.isArray(docuPipeData.pages)) {\n  docuPipeData.pages.forEach(page => {\n    if (page.words && Array.isArray(page.words)) {\n      page.words.forEach(word => {\n        textBlocks.push({\n          text: word.text || '',\n          confidence: word.metadata?.confidence || 1.0,\n          bbox: word.bbox || null,\n          type: 'docupipe'\n        });\n      });\n    }\n  });\n}\n\nreturn [{\n  json: {\n    source: 'docupipe',\n    fullText: extractedText,\n    blocks: textBlocks,\n    totalBlocks: textBlocks.length,\n    language: docuPipeData.language || 'unknown',\n    handwriting: docuPipeData.handwriting || false\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5760,
+        432
+      ],
+      "id": "3cad99b3-e7bc-4dc3-a187-ffb00af89769",
+      "name": "Parse Google Vision Response",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Gemini response and extract errors\nconst item = $input.first().json;\n\nlet rawText = \"\";\n\n// Extract text from various possible structures\nif (item.content?.parts?.[0]?.text) {\n  rawText = item.content.parts[0].text;\n} else if (item.candidates?.[0]?.content?.parts?.[0]?.text) {\n  rawText = item.candidates[0].content.parts[0].text;\n} else if (typeof item === 'string') {\n  rawText = item;\n} else {\n  rawText = JSON.stringify(item);\n}\n\n// Clean markdown fences\nrawText = rawText.replace(/```json|```/g, '').trim();\n\n// Parse JSON\nlet parsed;\ntry {\n  parsed = JSON.parse(rawText);\n} catch (e) {\n  console.error('Parse error:', e.message);\n  return [{\n    json: {\n      error: 'Failed to parse Gemini output',\n      raw_preview: rawText.substring(0, 500)\n    }\n  }];\n}\n\nconst errors = parsed.errors_detected || [];\nconst summary = parsed.summary || {};\nconst metadata = parsed.image_metadata || {};\n\nreturn [{\n  json: {\n    parsed_response: parsed,\n    errors: errors,\n    summary: summary,\n    metadata: metadata,\n    total_errors: errors.length\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6560,
+        432
+      ],
+      "id": "b95ce73d-ca34-4873-8075-131272e2e387",
+      "name": "Parse Gemini Response",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\n// Combine text from all items\nlet allText = [];\nlet allBlocks = [];\n\nitems.forEach(item => {\n  if (item.json.fullText) {\n    allText.push(item.json.fullText);\n  }\n  if (item.json.blocks) {\n    allBlocks.push(...item.json.blocks);\n  }\n});\n\n// Deduplicate blocks with same text\nconst uniqueBlocks = [];\nconst seenTexts = new Set();\n\nallBlocks.forEach(block => {\n  const text = block.text.trim().toLowerCase();\n  if (!seenTexts.has(text) && text.length > 0) {\n    seenTexts.add(text);\n    uniqueBlocks.push(block);\n  }\n});\n\n// Get original binary from form submission\nconst formData = $('On form submission').first();\nconst binaryPropertyName = Object.keys(formData.binary)[0] || 'data';\nconst originalBinary = formData.binary[binaryPropertyName];\n\nreturn [{\n  json: {\n    combinedOCR: {\n      fullText: [...new Set(allText)].join('\\n\\n'),\n      blocks: uniqueBlocks,\n      totalBlocks: uniqueBlocks.length\n    }\n  },\n  binary: {\n    [binaryPropertyName]: originalBinary\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5984,
+        432
+      ],
+      "id": "00d67beb-756a-4d52-9da5-c327feaf4e24",
+      "name": "Combine ALL"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are an expert English language checker analyzing text extracted from an image via OCR.\n\nAnalyze the following OCR text for errors and return ONLY a valid JSON object (no markdown, no explanations, no preamble).\n\nOCR Text:\n{{ $json.combinedOCR.fullText }}\n\nReturn this EXACT JSON structure:\n{\n  \"errors_detected\": [\n    {\n      \"error_type\": \"spelling|grammar|punctuation|spacing|consistency\",\n      \"original_text\": \"exact text with error\",\n      \"corrected_text\": \"corrected version\",\n      \"location\": \"approximate location in text\",\n      \"severity\": \"high|medium|low\",\n      \"explanation\": \"brief explanation of the error\"\n    }\n  ],\n  \"summary\": {\n    \"total_errors\": 0,\n    \"spelling_errors\": 0,\n    \"grammar_errors\": 0,\n    \"punctuation_errors\": 0,\n    \"spacing_errors\": 0,\n    \"consistency_errors\": 0\n  },\n  \"image_metadata\": {\n    \"total_text_blocks\": {{ $json.combinedOCR.totalBlocks }},\n    \"text_quality\": \"high|medium|low\"\n  }\n}\n\nRules:\n- Return ONLY valid JSON, no markdown code blocks\n- Include all error types: spelling, grammar, punctuation, spacing, consistency\n- Be thorough but accurate\n- If no errors found, return empty errors_detected array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        6208,
+        432
+      ],
+      "id": "f1688675-53ab-4714-9153-3721eda3aa1b",
+      "name": "Message a model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://vision.googleapis.com/v1/images:annotate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $credentials.googleVisionApi.accessToken }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"requests\": [{\n    \"image\": {\n      \"content\": \"{{ $json.base64Image }}\"\n    },\n    \"features\": [\n      { \n        \"type\": \"DOCUMENT_TEXT_DETECTION\",\n        \"maxResults\": 50\n      }\n    ],\n    \"imageContext\": {\n      \"languageHints\": [\"en\"]\n    }\n  }]\n}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5536,
+        624
+      ],
+      "id": "771a10bf-a775-4ca5-b3f4-aae8cf90561f",
+      "name": "Google Vision OCR",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        },
+        "googleApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst base64Image = item.json.base64Image;\n\n// Send FULL image 3 times with focus instructions\nconst regions = [\n  {\n    json: {\n      base64Image: base64Image,\n      mimeType: item.json.mimeType,\n      fileName: item.json.fileName,\n      region: 'section_1',\n      focusArea: 'top_third'\n    }\n  },\n  {\n    json: {\n      base64Image: base64Image,\n      mimeType: item.json.mimeType,\n      fileName: item.json.fileName,\n      region: 'section_2',\n      focusArea: 'middle_third'\n    }\n  },\n  {\n    json: {\n      base64Image: base64Image,\n      mimeType: item.json.mimeType,\n      fileName: item.json.fileName,\n      region: 'section_3',\n      focusArea: 'bottom_third'\n    }\n  }\n];\n\nreturn regions;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5312,
+        624
+      ],
+      "id": "7fbdeff4-72b2-448f-8c83-bba6720eef99",
+      "name": "Image Split"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are an expert English language checker analyzing text extracted from an image via OCR.\n\nAnalyze the following OCR text for errors and return ONLY a valid JSON object (no markdown, no explanations, no preamble).\n\nOCR Text:\n{{ $json.combinedOCR.fullText }}\n\nReturn this EXACT JSON structure:\n{\n  \"errors_detected\": [\n    {\n      \"error_type\": \"spelling|grammar|punctuation|spacing|consistency\",\n      \"original_text\": \"exact text with error\",\n      \"corrected_text\": \"corrected version\",\n      \"location\": \"approximate location in text\",\n      \"severity\": \"high|medium|low\",\n      \"explanation\": \"brief explanation of the error\"\n    }\n  ],\n  \"summary\": {\n    \"total_errors\": 0,\n    \"spelling_errors\": 0,\n    \"grammar_errors\": 0,\n    \"punctuation_errors\": 0,\n    \"spacing_errors\": 0,\n    \"consistency_errors\": 0\n  },\n  \"image_metadata\": {\n    \"total_text_blocks\": {{ $json.combinedOCR.totalBlocks }},\n    \"text_quality\": \"high|medium|low\"\n  }\n}\n\nRules:\n- Return ONLY valid JSON, no markdown code blocks\n- Include all error types: spelling, grammar, punctuation, spacing, consistency\n- Be thorough but accurate\n- If no errors found, return empty errors_detected array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        6208,
+        624
+      ],
+      "id": "70282bcf-d48f-4df4-ad5d-d45b556f2039",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const visionData = $input.first().json;\n\nlet extractedText = [];\nlet textBlocks = [];\n\nif (visionData.responses && visionData.responses[0]) {\n  const response = visionData.responses[0];\n  \n  // Get full document text\n  if (response.fullTextAnnotation) {\n    extractedText.push(response.fullTextAnnotation.text);\n  }\n  \n  // Get all individual text annotations\n  if (response.textAnnotations) {\n    textBlocks = response.textAnnotations.slice(1).map(annotation => ({\n      text: annotation.description || '',\n      confidence: 1.0,\n      bbox: annotation.boundingPoly?.vertices || null,\n      type: 'google_vision'\n    }));\n  }\n}\n\nreturn [{\n  json: {\n    source: 'google_vision',\n    fullText: extractedText.join('\\n'),\n    blocks: textBlocks,\n    totalBlocks: textBlocks.length\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5760,
+        624
+      ],
+      "id": "153db9d6-2e17-4810-b6a5-885f74eb1542",
+      "name": "Parse Google Vision Response1",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Gemini response and extract errors\nconst item = $input.first().json;\n\nlet rawText = \"\";\n\n// Extract text from various possible structures\nif (item.content?.parts?.[0]?.text) {\n  rawText = item.content.parts[0].text;\n} else if (item.candidates?.[0]?.content?.parts?.[0]?.text) {\n  rawText = item.candidates[0].content.parts[0].text;\n} else if (typeof item === 'string') {\n  rawText = item;\n} else {\n  rawText = JSON.stringify(item);\n}\n\n// Clean markdown fences\nrawText = rawText.replace(/```json|```/g, '').trim();\n\n// Parse JSON\nlet parsed;\ntry {\n  parsed = JSON.parse(rawText);\n} catch (e) {\n  console.error('Parse error:', e.message);\n  return [{\n    json: {\n      error: 'Failed to parse Gemini output',\n      raw_preview: rawText.substring(0, 500)\n    }\n  }];\n}\n\nconst errors = parsed.errors_detected || [];\nconst summary = parsed.summary || {};\nconst metadata = parsed.image_metadata || {};\n\nreturn [{\n  json: {\n    parsed_response: parsed,\n    errors: errors,\n    summary: summary,\n    metadata: metadata,\n    total_errors: errors.length\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6560,
+        624
+      ],
+      "id": "bb7da71f-a88a-4361-9320-3315636904c6",
+      "name": "Parse Gemini Response1",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\n// Combine text from ALL rotations\nlet allText = [];\nlet allBlocks = [];\n\nitems.forEach(item => {\n  if (item.json.fullText) {\n    allText.push(item.json.fullText);\n  }\n  if (item.json.blocks) {\n    allBlocks.push(...item.json.blocks);\n  }\n});\n\n// Deduplicate blocks with same text\nconst uniqueBlocks = [];\nconst seenTexts = new Set();\n\nallBlocks.forEach(block => {\n  const text = block.text.trim().toLowerCase();\n  if (!seenTexts.has(text) && text.length > 0) {\n    seenTexts.add(text);\n    uniqueBlocks.push(block);\n  }\n});\n\n// Get original binary\nconst formData = $('On form submission').first();\nconst originalBinary = formData.binary.PHOTO;\n\nreturn [{\n  json: {\n    combinedOCR: {\n      fullText: [...new Set(allText)].join('\\n\\n'),\n      blocks: uniqueBlocks,\n      totalBlocks: uniqueBlocks.length\n    }\n  },\n  binary: {\n    PHOTO: originalBinary\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5984,
+        624
+      ],
+      "id": "2cc7ea67-c0f7-4ed0-b730-9c9d22b2bfdd",
+      "name": "Combine ALL1"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        6784,
+        528
+      ],
+      "id": "82e43cd3-2b22-416d-b08d-376ce130d684",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\n// Collect all errors from all items\nconst allErrors = [];\n\nitems.forEach(item => {\n  if (item.json.errors && Array.isArray(item.json.errors)) {\n    item.json.errors.forEach(error => {\n      allErrors.push(error);\n    });\n  }\n});\n\n// Remove duplicates based on original_text\nconst uniqueErrors = [];\nconst seenOriginalText = new Set();\n\nallErrors.forEach(error => {\n  const originalText = error.original_text?.trim().toLowerCase();\n  \n  if (originalText && !seenOriginalText.has(originalText)) {\n    seenOriginalText.add(originalText);\n    uniqueErrors.push(error);\n  }\n});\n\n// Return one item per unique error\nreturn uniqueErrors.map(error => ({\n  json: {\n    original_text: error.original_text,\n    corrected_text: error.corrected_text,\n    error_type: error.error_type,\n    severity: error.severity,\n    explanation: error.explanation,\n    location: error.location\n  }\n}));"
+      },
+      "id": "5d42393b-be80-42a6-997d-fe4912fae4a7",
+      "name": "Remove Duplicate Errors",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7008,
+        528
+      ]
+    }
+  ],
+  "connections": {
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Image Split",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Google Vision Response": {
+      "main": [
+        [
+          {
+            "node": "Combine ALL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine ALL": {
+      "main": [
+        [
+          {
+            "node": "Message a model1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model1": {
+      "main": [
+        [
+          {
+            "node": "Parse Gemini Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request3": {
+      "main": [
+        [
+          {
+            "node": "Parse Google Vision Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Vision OCR": {
+      "main": [
+        [
+          {
+            "node": "Parse Google Vision Response1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Split": {
+      "main": [
+        [
+          {
+            "node": "Google Vision OCR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Parse Gemini Response1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Google Vision Response1": {
+      "main": [
+        [
+          {
+            "node": "Combine ALL1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine ALL1": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Gemini Response1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Parse Gemini Response": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Remove Duplicate Errors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {
+    "Remove Duplicate Errors": [
+      {
+        "json": {
+          "original_text": "REFENRENCE",
+          "corrected_text": "REFERENCE",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Misspelling of 'REFERENCE'.",
+          "location": "Property/Address section, left side"
+        }
+      },
+      {
+        "json": {
+          "original_text": "OVER ALL SIZE",
+          "corrected_text": "OVERALL SIZE",
+          "error_type": "spacing",
+          "severity": "medium",
+          "explanation": "Compound word 'overall' should be written as one word.",
+          "location": "Specs section, left side"
+        }
+      },
+      {
+        "json": {
+          "original_text": "MATT PRINTING",
+          "corrected_text": "MATTE PRINTING",
+          "error_type": "spelling",
+          "severity": "medium",
+          "explanation": "Preferred spelling for a printing finish is 'MATTE'.",
+          "location": "Specs section, left side, COLOR PRINTING line"
+        }
+      },
+      {
+        "json": {
+          "original_text": "BOX MATT PRINT",
+          "corrected_text": "BOX MATTE PRINT",
+          "error_type": "spelling",
+          "severity": "medium",
+          "explanation": "Preferred spelling for a printing finish is 'MATTE'.",
+          "location": "Specs section, left side, TYPE OF PACKAGING line"
+        }
+      },
+      {
+        "json": {
+          "original_text": "BE CAN YOU BE",
+          "corrected_text": "BE ALL YOU CAN BE",
+          "error_type": "grammar",
+          "severity": "high",
+          "explanation": "Incorrect idiom; should be 'BE ALL YOU CAN BE'.",
+          "location": "Mid-section text, left side"
+        }
+      },
+      {
+        "json": {
+          "original_text": "ARMY U.S.",
+          "corrected_text": "U.S. ARMY",
+          "error_type": "consistency",
+          "severity": "medium",
+          "explanation": "Inconsistent word order; standard is 'U.S. ARMY'.",
+          "location": "Mid-section text, left side"
+        }
+      },
+      {
+        "json": {
+          "original_text": "Oficially Licensed Product",
+          "corrected_text": "Officially Licensed Product",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Misspelling of 'Officially'.",
+          "location": "Bottom-mid section text, left side"
+        }
+      },
+      {
+        "json": {
+          "original_text": "Officially Licensed Product U.S.ARMY",
+          "corrected_text": "Officially Licensed Product U.S. ARMY",
+          "error_type": "spacing",
+          "severity": "medium",
+          "explanation": "Missing space between 'U.S.' and 'ARMY'.",
+          "location": "Bottom-left section"
+        }
+      },
+      {
+        "json": {
+          "original_text": "OFFICIAL LICENSED PRODUCT OF ARMY",
+          "corrected_text": "OFFICIALLY LICENSED PRODUCT OF THE ARMY",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Should be 'OFFICIALLY' (spelling) and include 'THE' (grammar) for definite article.",
+          "location": "Bottom-left section"
+        }
+      },
+      {
+        "json": {
+          "original_text": "V HAFTY CHOKING HAZARD",
+          "corrected_text": "A WARNING: CHOKING HAZARD",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Significant OCR error. 'V HAFTY' is a misread of 'A WARNING: CHOKING'.",
+          "location": "Bottom-left, warning text"
+        }
+      },
+      {
+        "json": {
+          "original_text": "YKCE toy",
+          "corrected_text": "[Unidentifiable text - review original image]",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Unidentifiable garbled text, likely an OCR error.",
+          "location": "Bottom-left, near warning text"
+        }
+      },
+      {
+        "json": {
+          "original_text": "Infantry 25th",
+          "corrected_text": "25th Infantry",
+          "error_type": "consistency",
+          "severity": "medium",
+          "explanation": "Inconsistent word order; standard is '25th Infantry'.",
+          "location": "Mid-right vertical list"
+        }
+      },
+      {
+        "json": {
+          "original_text": "gear Combat",
+          "corrected_text": "Combat gear",
+          "error_type": "consistency",
+          "severity": "medium",
+          "explanation": "Inconsistent word order; 'Combat gear' is standard.",
+          "location": "Mid-right vertical list"
+        }
+      },
+      {
+        "json": {
+          "original_text": "barriers barbwire 2",
+          "corrected_text": "barriers, barbed wire",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Misspelling of 'barbed wire' and missing punctuation. '2' appears to be extraneous.",
+          "location": "Mid-right vertical list"
+        }
+      },
+      {
+        "json": {
+          "original_text": "vehicle Military",
+          "corrected_text": "Military vehicle",
+          "error_type": "consistency",
+          "severity": "medium",
+          "explanation": "Inconsistent word order; 'Military vehicle' is standard.",
+          "location": "Mid-right vertical list"
+        }
+      },
+      {
+        "json": {
+          "original_text": "SET PLAY",
+          "corrected_text": "PLAY SET",
+          "error_type": "consistency",
+          "severity": "medium",
+          "explanation": "Inconsistent word order; standard is 'PLAY SET'.",
+          "location": "Mid-right vertical list"
+        }
+      },
+      {
+        "json": {
+          "original_text": "specialist Explosive",
+          "corrected_text": "Explosive specialist",
+          "error_type": "consistency",
+          "severity": "medium",
+          "explanation": "Inconsistent word order; 'Explosive specialist' is standard.",
+          "location": "Mid-right vertical list"
+        }
+      },
+      {
+        "json": {
+          "original_text": "Solider",
+          "corrected_text": "Soldier",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Misspelling of 'Soldier'.",
+          "location": "Mid-right vertical list"
+        }
+      },
+      {
+        "json": {
+          "original_text": " BROOKLYN",
+          "corrected_text": "BROOKLYN",
+          "error_type": "spacing",
+          "severity": "low",
+          "explanation": "Leading space before 'BROOKLYN'.",
+          "location": "Top left, under first 'BROOKLYN'"
+        }
+      },
+      {
+        "json": {
+          "original_text": " LOLLIPOP",
+          "corrected_text": "LOLLIPOP",
+          "error_type": "spacing",
+          "severity": "low",
+          "explanation": "Leading space before 'LOLLIPOP'.",
+          "location": "Top left, under first 'LOLLIPOP'"
+        }
+      },
+      {
+        "json": {
+          "original_text": "OVER ALL SIZE:",
+          "corrected_text": "OVERALL SIZE:",
+          "error_type": "spacing",
+          "severity": "medium",
+          "explanation": "The compound adjective 'overall' should be written as one word.",
+          "location": "Specs Table (left side)"
+        }
+      },
+      {
+        "json": {
+          "original_text": "REFENRENCE ITEM #:",
+          "corrected_text": "REFERENCE ITEM #:",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Misspelling of 'reference'.",
+          "location": "Specs Table (left side)"
+        }
+      },
+      {
+        "json": {
+          "original_text": "US ARMY SEASON:",
+          "corrected_text": "U.S. ARMY SEASON:",
+          "error_type": "consistency",
+          "severity": "low",
+          "explanation": "Inconsistent capitalization and punctuation compared to other instances of 'U.S. ARMY'.",
+          "location": "Specs Table (left side)"
+        }
+      },
+      {
+        "json": {
+          "original_text": "CMYK/MATT PRINTING",
+          "corrected_text": "CMYK/MATTE PRINTING",
+          "error_type": "spelling",
+          "severity": "medium",
+          "explanation": "Misspelling of 'matte'.",
+          "location": "Specs Table (left side)"
+        }
+      },
+      {
+        "json": {
+          "original_text": "MATT PRINT WITH SPOT VARNISH",
+          "corrected_text": "MATTE PRINT WITH SPOT VARNISH",
+          "error_type": "spelling",
+          "severity": "medium",
+          "explanation": "Misspelling of 'matte'.",
+          "location": "Below first specs table"
+        }
+      },
+      {
+        "json": {
+          "original_text": "Dyderal law ex",
+          "corrected_text": "Federal law ex",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Significant misspelling; 'Dyderal' should be 'Federal'. 'ex' might be a truncation of 'exempts'.",
+          "location": "Below 'Officially Licensed Product' (middle section)"
+        }
+      },
+      {
+        "json": {
+          "original_text": "Rectogramy na Fans and",
+          "corrected_text": "",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Severe OCR garble, resulting in unintelligible text. The original meaning cannot be recovered.",
+          "location": "Below 'Dyderal law ex'"
+        }
+      },
+      {
+        "json": {
+          "original_text": "<",
+          "corrected_text": "",
+          "error_type": "punctuation",
+          "severity": "low",
+          "explanation": "Stray character, likely an OCR artifact.",
+          "location": "Mid-text between 'U.S. ARMY' blocks"
+        }
+      },
+      {
+        "json": {
+          "original_text": "W<",
+          "corrected_text": "",
+          "error_type": "punctuation",
+          "severity": "low",
+          "explanation": "Stray character, likely an OCR artifact.",
+          "location": "Mid-text between 'U.S. ARMY' blocks"
+        }
+      },
+      {
+        "json": {
+          "original_text": "ads b",
+          "corrected_text": "",
+          "error_type": "spelling",
+          "severity": "medium",
+          "explanation": "Fragmented or garbled text, original meaning unclear due to OCR error.",
+          "location": "Mid-text between 'U.S. ARMY' blocks"
+        }
+      },
+      {
+        "json": {
+          "original_text": "as t",
+          "corrected_text": "",
+          "error_type": "spelling",
+          "severity": "medium",
+          "explanation": "Fragmented or garbled text, original meaning unclear due to OCR error.",
+          "location": "Mid-text between 'U.S. ARMY' blocks"
+        }
+      },
+      {
+        "json": {
+          "original_text": "LES MERE",
+          "corrected_text": "",
+          "error_type": "spelling",
+          "severity": "medium",
+          "explanation": "Text appears to be a foreign phrase or severe OCR garble. Context suggests it's an error and not intended.",
+          "location": "Mid-text between 'U.S. ARMY' blocks"
+        }
+      },
+      {
+        "json": {
+          "original_text": "we",
+          "corrected_text": "",
+          "error_type": "grammar",
+          "severity": "low",
+          "explanation": "Isolated pronoun 'we' appearing out of context, likely an OCR artifact or fragment.",
+          "location": "Mid-text between 'U.S. ARMY' blocks"
+        }
+      },
+      {
+        "json": {
+          "original_text": "OFFICIAL LICENSED PRODUCT",
+          "corrected_text": "OFFICIALLY LICENSED PRODUCT",
+          "error_type": "grammar",
+          "severity": "medium",
+          "explanation": "'Official' should be the adverb 'officially' to modify 'licensed'.",
+          "location": "Main title block (middle section), part of 'OFFICIAL LICENSED PRODUCT OF THE US ARMY'"
+        }
+      },
+      {
+        "json": {
+          "original_text": "US ARMY",
+          "corrected_text": "U.S. ARMY",
+          "error_type": "consistency",
+          "severity": "low",
+          "explanation": "Inconsistent capitalization and punctuation compared to other instances of 'U.S. ARMY'.",
+          "location": "Main title block (middle section), part of 'OFFICIAL LICENSED PRODUCT OF THE US ARMY'"
+        }
+      },
+      {
+        "json": {
+          "original_text": "CATE",
+          "corrected_text": "CATEGORY",
+          "error_type": "spelling",
+          "severity": "medium",
+          "explanation": "Likely a truncated word or OCR error; 'CATEGORY' is a probable intended word in this context.",
+          "location": "Above '15 PIECE PLAY SET'"
+        }
+      },
+      {
+        "json": {
+          "original_text": "A WARNING:",
+          "corrected_text": "WARNING:",
+          "error_type": "punctuation",
+          "severity": "low",
+          "explanation": "Extraneous 'A' character, likely an OCR artifact from a warning symbol.",
+          "location": "Choking Hazard warning"
+        }
+      },
+      {
+        "json": {
+          "original_text": "UKCE toy",
+          "corrected_text": "UKCA toy",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Misspelling of 'UKCA', the conformity marking for products in Great Britain.",
+          "location": "Below Choking Hazard warning"
+        }
+      },
+      {
+        "json": {
+          "original_text": "HEREY",
+          "corrected_text": "HERE",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Misspelling of 'here'.",
+          "location": "Instruction 'ADD HOLO STICKER HEREY'"
+        }
+      },
+      {
+        "json": {
+          "original_text": "00 NOT",
+          "corrected_text": "DO NOT",
+          "error_type": "spelling",
+          "severity": "high",
+          "explanation": "Misinterpretation of 'DO' as '00' by OCR.",
+          "location": "Instruction '00 NOT PRINT HOLO STICKER'"
+        }
+      },
+      {
+        "json": {
+          "original_text": "BO",
+          "corrected_text": "BOX",
+          "error_type": "spelling",
+          "severity": "medium",
+          "explanation": "Truncation of 'BOX'.",
+          "location": "Instruction 'DIRECTLY ONTO THE BO'"
+        }
+      },
+      {
+        "json": {
+          "original_text": "A",
+          "corrected_text": "",
+          "error_type": "punctuation",
+          "severity": "low",
+          "explanation": "Stray character, likely an OCR artifact.",
+          "location": "Before 'EXPLOSIVE SPECIALIST' (bottom right)"
+        }
+      }
+    ]
+  },
+  "triggerCount": 0,
+  "meta": null
+}
